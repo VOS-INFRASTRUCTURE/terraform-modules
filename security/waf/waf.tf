@@ -948,7 +948,7 @@ resource "aws_wafv2_ip_set" "rate_limit_trusted_sources" {
   count = var.enable_waf && local.rate_limit_use_trusted_ips ? 1 : 0
 
   name               = "${local.resource_prefix}-${var.project_id}-rate-limit-trusted-sources"
-  description        = "Source IPs allowed to use header-based (custom key) rate limiting"
+  description        = "Source IPs allowed to use header-based custom key rate limiting"
   scope              = var.waf_scope
   ip_address_version = "IPV4"
   addresses          = var.rate_limit_custom_key_source_ips
