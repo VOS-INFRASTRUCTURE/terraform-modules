@@ -234,6 +234,39 @@ module "waf" {
 }
 ```
 
+### Rate Limiting by Source IP + Custom Header
+
+By default the rate limit is per source IP. Set `rate_limit_custom_key_headers`
+to count requests per unique combination of source IP and header value(s), and
+optionally restrict that behaviour to trusted source IPs (e.g. a proxy):
+
+```hcl
+module "waf" {
+  # ...
+  enable_rate_limiting             = true
+  rate_limit_threshold             = 1000
+  rate_limit_custom_key_headers    = ["x-forwarded-for"]
+  rate_limit_custom_key_source_ips = ["3.11.147.249/32"] # [] = all source IPs
+  rate_limit_custom_key_include_ip = true                # false = per header value only
+}
+```
+
+How requests are counted:
+
+| Request | Rule | Rate limited by |
+|---------|------|-----------------|
+| From a trusted source IP (or any IP if the list is empty) **and** has all headers (non-empty) | `RateLimitPerIP` (priority 7) | Source IP + header value(s) |
+| Any other request (untrusted source IP, or a header missing/empty) | `RateLimitPerIPFallback` (priority 8) | Source IP |
+
+Both rules use `rate_limit_threshold`. The fallback rule exists because AWS WAF
+skips requests missing any `CUSTOM_KEYS` component, so omitting the header
+would otherwise bypass rate limiting.
+
+> **Security:** header values are client-controlled. Only key on a header like
+> `X-Forwarded-For` for source IPs you trust to set it (via
+> `rate_limit_custom_key_source_ips`), otherwise clients can rotate the value
+> to get a fresh rate-limit bucket on every request.
+
 ### Minimal Configuration (WAF Only, No Logging)
 
 ```terraform
@@ -1053,7 +1086,10 @@ aws cloudwatch get-metric-statistics \
 | `enable_admin_protection` | bool | `false` | No | Admin pages (100 WCU) |
 | `enable_anonymous_ip_list` | bool | `false` | No | VPN/Proxy blocking (50 WCU) |
 | `enable_rate_limiting` | bool | `true` | No | Rate limiting |
-| `rate_limit_threshold` | number | `1000` | No | Requests per IP per 5 min |
+| `rate_limit_threshold` | number | `1000` | No | Requests per aggregation key (IP by default) per 5 min |
+| `rate_limit_custom_key_headers` | list(string) | `[]` | No | Header(s) to rate limit on. Non-empty switches to `CUSTOM_KEYS` aggregation |
+| `rate_limit_custom_key_source_ips` | list(string) | `[]` | No | IPv4 CIDRs allowed to use header-based limiting; others use per-IP |
+| `rate_limit_custom_key_include_ip` | bool | `true` | No | Include source IP in the custom key (per IP + header) |
 | `enable_wordpress_rules` | bool | `false` | No | WordPress (100 WCU) |
 | `enable_php_rules` | bool | `false` | No | PHP (100 WCU) |
 | `enable_linux_rules` | bool | `false` | No | Linux OS (200 WCU) |

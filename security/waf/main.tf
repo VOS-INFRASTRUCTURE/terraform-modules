@@ -81,6 +81,16 @@ locals {
   effective_s3_bucket_arn = local.using_local_bucket ? (
     var.enable_waf_logging ? aws_s3_bucket.waf_logs[0].arn : null
   ) : "arn:aws:s3:::${var.central_s3_bucket_name}"
+
+  # Rate limiting: switch from per-IP to CUSTOM_KEYS only when headers are provided.
+  rate_limit_use_custom_keys = length(var.rate_limit_custom_key_headers) > 0
+  rate_limit_use_trusted_ips = local.rate_limit_use_custom_keys && length(var.rate_limit_custom_key_source_ips) > 0
+
+  # Conditions that, if NOT met, send a request to the per-IP fallback rule.
+  rate_limit_fallback_conditions = concat(
+    local.rate_limit_use_trusted_ips ? [{ type = "ip", name = "" }] : [],
+    [for h in var.rate_limit_custom_key_headers : { type = "header", name = h }]
+  )
 }
 
 ################################################################################

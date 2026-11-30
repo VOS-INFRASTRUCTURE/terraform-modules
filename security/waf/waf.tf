@@ -438,11 +438,20 @@ resource "aws_wafv2_web_acl" "waf" {
   }
 
   # ------------------------------------------------------------------------
-  # Rate Limiting (Per IP)
-  # Capacity: 0 WCU (rate-based rules DON'T count toward WCU limit!)
+  # Rate Limiting
+  # Capacity: 0 WCU for the rate-based rules (scope-down statements add a few WCU)
   #
   # Protects against: DDoS, brute-force, credential stuffing
-  # This is your FREE DDoS protection at application layer!
+  #
+  # Default (rate_limit_custom_key_headers = []):
+  #   RateLimitPerIP -> per source IP, all requests.
+  #
+  # With rate_limit_custom_key_headers set:
+  #   RateLimitPerIP (priority 7) -> per source IP + header value(s), ONLY for
+  #     requests that carry all headers AND (if rate_limit_custom_key_source_ips
+  #     is set) come from one of those trusted source IPs.
+  #   RateLimitPerIPFallback (priority 8) -> per source IP for everything else
+  #     (untrusted source IP, or any header missing/empty).
   # ------------------------------------------------------------------------
   dynamic "rule" {
     for_each = var.enable_rate_limiting ? [1] : []
@@ -458,13 +467,151 @@ resource "aws_wafv2_web_acl" "waf" {
       statement {
         rate_based_statement {
           limit              = var.rate_limit_threshold
-          aggregate_key_type = "IP"
+          aggregate_key_type = local.rate_limit_use_custom_keys ? "CUSTOM_KEYS" : "IP"
+
+          # Source IP as part of the composite key (only when using custom keys)
+          dynamic "custom_key" {
+            for_each = local.rate_limit_use_custom_keys && var.rate_limit_custom_key_include_ip ? [1] : []
+            content {
+              ip {}
+            }
+          }
+
+          # One custom_key per header
+          dynamic "custom_key" {
+            for_each = local.rate_limit_use_custom_keys ? var.rate_limit_custom_key_headers : []
+            content {
+              header {
+                name = custom_key.value
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+          }
+
+          # Restrict header-based limiting to trusted source IPs
+          dynamic "scope_down_statement" {
+            for_each = local.rate_limit_use_trusted_ips ? [1] : []
+            content {
+              ip_set_reference_statement {
+                arn = aws_wafv2_ip_set.rate_limit_trusted_sources[0].arn
+              }
+            }
+          }
         }
       }
 
       visibility_config {
         cloudwatch_metrics_enabled = true
         metric_name                = "RateLimit"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  # ------------------------------------------------------------------------
+  # Rate Limiting Fallback (per source IP)
+  # Only created when rate_limit_custom_key_headers is set.
+  #
+  # Matches any request NOT handled by the header-based rule above:
+  #   (source IP not in trusted list) OR (any configured header missing/empty)
+  # AWS WAF skips requests missing a CUSTOM_KEYS component, so without this
+  # rule omitting the header would bypass rate limiting.
+  # ------------------------------------------------------------------------
+  dynamic "rule" {
+    for_each = var.enable_rate_limiting && local.rate_limit_use_custom_keys ? [1] : []
+
+    content {
+      name     = "RateLimitPerIPFallback"
+      priority = 8
+
+      action {
+        block {}
+      }
+
+      statement {
+        rate_based_statement {
+          limit              = var.rate_limit_threshold
+          aggregate_key_type = "IP"
+
+          scope_down_statement {
+            # Exactly one condition: NOT (condition)
+            dynamic "not_statement" {
+              for_each = length(local.rate_limit_fallback_conditions) == 1 ? local.rate_limit_fallback_conditions : []
+              content {
+                statement {
+                  dynamic "ip_set_reference_statement" {
+                    for_each = not_statement.value.type == "ip" ? [1] : []
+                    content {
+                      arn = aws_wafv2_ip_set.rate_limit_trusted_sources[0].arn
+                    }
+                  }
+                  dynamic "size_constraint_statement" {
+                    for_each = not_statement.value.type == "header" ? [not_statement.value.name] : []
+                    content {
+                      comparison_operator = "GT"
+                      size                = 0
+                      field_to_match {
+                        single_header {
+                          name = lower(size_constraint_statement.value)
+                        }
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "NONE"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            # Several conditions: (NOT c1) OR (NOT c2) ...
+            dynamic "or_statement" {
+              for_each = length(local.rate_limit_fallback_conditions) > 1 ? [1] : []
+              content {
+                dynamic "statement" {
+                  for_each = local.rate_limit_fallback_conditions
+                  content {
+                    not_statement {
+                      statement {
+                        dynamic "ip_set_reference_statement" {
+                          for_each = statement.value.type == "ip" ? [1] : []
+                          content {
+                            arn = aws_wafv2_ip_set.rate_limit_trusted_sources[0].arn
+                          }
+                        }
+                        dynamic "size_constraint_statement" {
+                          for_each = statement.value.type == "header" ? [statement.value.name] : []
+                          content {
+                            comparison_operator = "GT"
+                            size                = 0
+                            field_to_match {
+                              single_header {
+                                name = lower(size_constraint_statement.value)
+                              }
+                            }
+                            text_transformation {
+                              priority = 0
+                              type     = "NONE"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "RateLimitFallback"
         sampled_requests_enabled   = true
       }
     }
@@ -797,6 +944,18 @@ resource "aws_wafv2_web_acl" "waf" {
 #
 # Note: Only creates association if ALB ARN is provided and WAF is enabled
 ################################################################################
+resource "aws_wafv2_ip_set" "rate_limit_trusted_sources" {
+  count = var.enable_waf && local.rate_limit_use_trusted_ips ? 1 : 0
+
+  name               = "${local.resource_prefix}-${var.project_id}-rate-limit-trusted-sources"
+  description        = "Source IPs allowed to use header-based (custom key) rate limiting"
+  scope              = var.waf_scope
+  ip_address_version = "IPV4"
+  addresses          = var.rate_limit_custom_key_source_ips
+
+  tags = var.tags
+}
+
 resource "aws_wafv2_web_acl_association" "alb_waf_assoc" {
   count = var.enable_waf && var.alb_arn != null ? 1 : 0
 

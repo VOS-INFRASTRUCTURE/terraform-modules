@@ -282,13 +282,13 @@ variable "enable_ip_reputation_list" {
 variable "enable_admin_protection" {
   description = "Enable AWS Managed Admin Protection Rule Set - 100 WCU"
   type        = bool
-  default     = false  # Optional, can cause false positives
+  default     = false # Optional, can cause false positives
 }
 
 variable "enable_anonymous_ip_list" {
   description = "Enable AWS Managed Anonymous IP List (blocks VPNs, proxies, Tor) - 50 WCU"
   type        = bool
-  default     = false  # May block legitimate users
+  default     = false # May block legitimate users
 }
 
 ################################################################################
@@ -348,6 +348,53 @@ variable "rate_limit_threshold" {
   }
 }
 
+variable "rate_limit_custom_key_headers" {
+  description = <<-EOT
+    Optional list of request header names to aggregate rate limiting on.
+    - Empty (default): classic per-IP rate limiting (aggregate_key_type = "IP").
+    - Non-empty: switches to aggregate_key_type = "CUSTOM_KEYS", counting requests
+      per unique combination of the header value(s) (plus source IP if
+      rate_limit_custom_key_include_ip = true).
+    Requests missing any of the headers (or sending them empty), or coming from
+    a source IP not in rate_limit_custom_key_source_ips, fall back to a separate
+    per-source-IP rule (RateLimitPerIPFallback) with the same threshold.
+  EOT
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(var.rate_limit_custom_key_headers) + (var.rate_limit_custom_key_include_ip ? 1 : 0) <= 5
+    error_message = "AWS WAF supports at most 5 custom aggregation keys (headers + source IP)."
+  }
+
+  validation {
+    condition     = alltrue([for h in var.rate_limit_custom_key_headers : length(trimspace(h)) > 0])
+    error_message = "Header names in rate_limit_custom_key_headers must not be empty."
+  }
+}
+
+variable "rate_limit_custom_key_source_ips" {
+  description = <<-EOT
+    Source IPs (CIDR, e.g. "3.11.147.249/32") allowed to use header-based rate
+    limiting. Requests from any other source IP use plain per-source-IP rate
+    limiting. Empty (default) = header-based limiting applies to all source IPs.
+    Only used when rate_limit_custom_key_headers is set.
+  EOT
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.rate_limit_custom_key_source_ips : can(cidrhost(c, 0)) && !can(regex(":", c))])
+    error_message = "rate_limit_custom_key_source_ips must be IPv4 CIDRs, e.g. \"3.11.147.249/32\"."
+  }
+}
+
+variable "rate_limit_custom_key_include_ip" {
+  description = "When rate_limit_custom_key_headers is set, also include the source IP in the aggregation key (rate limit per IP + header value)."
+  type        = bool
+  default     = true
+}
+
 ################################################################################
 # AWS Managed Rule Groups - Phase 2 (Stack-Specific)
 ################################################################################
@@ -395,7 +442,7 @@ variable "enable_bot_control" {
 variable "bot_control_inspection_level" {
   description = "Bot Control inspection level (COMMON or TARGETED)"
   type        = string
-  default     = "COMMON"  # COMMON inspects common bot traffic, TARGETED inspects all traffic for bots (higher cost)
+  default     = "COMMON" # COMMON inspects common bot traffic, TARGETED inspects all traffic for bots (higher cost)
 
   validation {
     condition     = contains(["COMMON", "TARGETED"], var.bot_control_inspection_level)
@@ -573,8 +620,8 @@ variable "central_s3_bucket_name" {
     policy to allow Firehose from this account to write logs.
     Leave as null (default) to let the module create and manage a local bucket.
   EOT
-  type    = string
-  default = null
+  type        = string
+  default     = null
 }
 
 variable "central_s3_bucket_account_id" {
@@ -583,7 +630,7 @@ variable "central_s3_bucket_account_id" {
     Used only in outputs and documentation; not required for functionality.
     Leave as null when using a locally-managed bucket.
   EOT
-  type    = string
-  default = null
+  type        = string
+  default     = null
 }
 

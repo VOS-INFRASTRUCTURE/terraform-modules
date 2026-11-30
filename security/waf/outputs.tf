@@ -17,20 +17,20 @@ output "waf" {
     # Web ACL - Main WAF resource
     # ──────────────────────────────────────────────────────────────────────
     web_acl = {
-      id          = aws_wafv2_web_acl.waf[0].id                    # Web ACL ID
-      arn         = aws_wafv2_web_acl.waf[0].arn                   # Web ACL ARN
-      name        = aws_wafv2_web_acl.waf[0].name                  # Web ACL name
-      capacity    = aws_wafv2_web_acl.waf[0].capacity              # Current WCU usage
-      scope       = var.waf_scope                                       # REGIONAL or CLOUDFRONT
-      description = aws_wafv2_web_acl.waf[0].description          # Web ACL description
+      id          = aws_wafv2_web_acl.waf[0].id          # Web ACL ID
+      arn         = aws_wafv2_web_acl.waf[0].arn         # Web ACL ARN
+      name        = aws_wafv2_web_acl.waf[0].name        # Web ACL name
+      capacity    = aws_wafv2_web_acl.waf[0].capacity    # Current WCU usage
+      scope       = var.waf_scope                        # REGIONAL or CLOUDFRONT
+      description = aws_wafv2_web_acl.waf[0].description # Web ACL description
     }
 
     # ──────────────────────────────────────────────────────────────────────
     # Association - ALB/CloudFront association
     # ──────────────────────────────────────────────────────────────────────
     association = var.alb_arn != null ? {
-      resource_arn = aws_wafv2_web_acl_association.alb_waf_assoc[0].resource_arn  # Associated resource ARN
-      web_acl_arn  = aws_wafv2_web_acl_association.alb_waf_assoc[0].web_acl_arn   # Web ACL ARN
+      resource_arn = aws_wafv2_web_acl_association.alb_waf_assoc[0].resource_arn # Associated resource ARN
+      web_acl_arn  = aws_wafv2_web_acl_association.alb_waf_assoc[0].web_acl_arn  # Web ACL ARN
     } : null
 
     # ──────────────────────────────────────────────────────────────────────
@@ -41,14 +41,14 @@ output "waf" {
     # ──────────────────────────────────────────────────────────────────────
     logging = var.enable_waf_logging ? {
       # Resolved bucket name (local or central)
-      bucket_name          = local.effective_s3_bucket_name
+      bucket_name = local.effective_s3_bucket_name
 
       # Only populated for locally-managed buckets
-      bucket_arn           = local.using_local_bucket ? aws_s3_bucket.waf_logs[0].arn : null
+      bucket_arn = local.using_local_bucket ? aws_s3_bucket.waf_logs[0].arn : null
 
       # Indicates source of bucket
       is_central_bucket    = !local.using_local_bucket
-      central_bucket_owner = var.central_s3_bucket_account_id  # null when using local bucket
+      central_bucket_owner = var.central_s3_bucket_account_id # null when using local bucket
 
       firehose_stream_arn  = aws_kinesis_firehose_delivery_stream.waf_logs[0].arn
       firehose_stream_name = aws_kinesis_firehose_delivery_stream.waf_logs[0].name
@@ -57,7 +57,7 @@ output "waf" {
       retention = {
         blocked_days = local.using_local_bucket ? var.blocked_logs_retention_days : null
         allowed_days = local.using_local_bucket ? var.allowed_logs_retention_days : null
-        error_days   = local.using_local_bucket ? var.error_logs_retention_days   : null
+        error_days   = local.using_local_bucket ? var.error_logs_retention_days : null
       }
 
       lambda_router = {
@@ -75,32 +75,36 @@ output "waf" {
     # ──────────────────────────────────────────────────────────────────────
     rule_groups = {
       # Phase 1: Baseline protection
-      core_rule_set       = var.enable_core_rule_set           # OWASP Top 10 (700 WCU)
-      known_bad_inputs    = var.enable_known_bad_inputs        # Known malicious patterns (200 WCU)
-      sqli_protection     = var.enable_sqli_rule_set           # SQL injection (200 WCU)
-      ip_reputation       = var.enable_ip_reputation_list      # Malicious IPs (25 WCU)
-      admin_protection    = var.enable_admin_protection        # Admin pages (100 WCU)
-      anonymous_ip_list   = var.enable_anonymous_ip_list       # VPN/Proxy blocking (50 WCU)
+      core_rule_set     = var.enable_core_rule_set      # OWASP Top 10 (700 WCU)
+      known_bad_inputs  = var.enable_known_bad_inputs   # Known malicious patterns (200 WCU)
+      sqli_protection   = var.enable_sqli_rule_set      # SQL injection (200 WCU)
+      ip_reputation     = var.enable_ip_reputation_list # Malicious IPs (25 WCU)
+      admin_protection  = var.enable_admin_protection   # Admin pages (100 WCU)
+      anonymous_ip_list = var.enable_anonymous_ip_list  # VPN/Proxy blocking (50 WCU)
 
       # Phase 2: Stack-specific
-      wordpress_rules     = var.enable_wordpress_rules         # WordPress (100 WCU)
-      php_rules           = var.enable_php_rules               # PHP (100 WCU)
-      linux_rules         = var.enable_linux_rules             # Linux OS (200 WCU)
-      unix_rules          = var.enable_unix_rules              # POSIX/Unix (100 WCU)
-      windows_rules       = var.enable_windows_rules           # Windows OS (200 WCU)
+      wordpress_rules = var.enable_wordpress_rules # WordPress (100 WCU)
+      php_rules       = var.enable_php_rules       # PHP (100 WCU)
+      linux_rules     = var.enable_linux_rules     # Linux OS (200 WCU)
+      unix_rules      = var.enable_unix_rules      # POSIX/Unix (100 WCU)
+      windows_rules   = var.enable_windows_rules   # Windows OS (200 WCU)
 
       # Phase 3: Paid/Advanced
-      bot_control         = var.enable_bot_control             # Bot Control (50 WCU, PAID)
-      atp                 = var.enable_atp                     # Account Takeover Prevention (50 WCU, PAID)
-      acfp                = var.enable_acfp                    # Account Creation Fraud Prevention (50 WCU, PAID)
+      bot_control = var.enable_bot_control # Bot Control (50 WCU, PAID)
+      atp         = var.enable_atp         # Account Takeover Prevention (50 WCU, PAID)
+      acfp        = var.enable_acfp        # Account Creation Fraud Prevention (50 WCU, PAID)
     }
 
     # ──────────────────────────────────────────────────────────────────────
     # Rate Limiting Configuration
     # ──────────────────────────────────────────────────────────────────────
     rate_limiting = {
-      enabled   = var.enable_rate_limiting      # Rate limiting enabled
-      threshold = var.rate_limit_threshold      # Requests per IP per 5 min
+      enabled               = var.enable_rate_limiting # Rate limiting enabled
+      threshold             = var.rate_limit_threshold # Requests per aggregation key per 5 min
+      aggregate_key_type    = local.rate_limit_use_custom_keys ? "CUSTOM_KEYS" : "IP"
+      custom_key_headers    = var.rate_limit_custom_key_headers
+      custom_key_include_ip = local.rate_limit_use_custom_keys && var.rate_limit_custom_key_include_ip
+      custom_key_source_ips = var.rate_limit_custom_key_source_ips
     }
 
     # ──────────────────────────────────────────────────────────────────────
@@ -108,34 +112,34 @@ output "waf" {
     # ──────────────────────────────────────────────────────────────────────
     rule_exclusions = {
       size_restrictions_body = {
-        enabled     = var.exclude_size_restrictions_body
-        rule_name   = "SizeRestrictions_BODY"
-        rule_group  = "CoreRuleSet"
-        action      = var.exclude_size_restrictions_body ? "COUNT" : "BLOCK"
-        reason      = "Allow file uploads (multipart/form-data)"
+        enabled    = var.exclude_size_restrictions_body
+        rule_name  = "SizeRestrictions_BODY"
+        rule_group = "CoreRuleSet"
+        action     = var.exclude_size_restrictions_body ? "COUNT" : "BLOCK"
+        reason     = "Allow file uploads (multipart/form-data)"
       }
       cross_site_scripting_body = {
-        enabled     = var.exclude_cross_site_scripting_body
-        rule_name   = "CrossSiteScripting_BODY"
-        rule_group  = "CoreRuleSet"
-        action      = var.exclude_cross_site_scripting_body ? "COUNT" : "BLOCK"
-        reason      = "Allow HTML/JavaScript content in request body (rich text editors, code examples)"
+        enabled    = var.exclude_cross_site_scripting_body
+        rule_name  = "CrossSiteScripting_BODY"
+        rule_group = "CoreRuleSet"
+        action     = var.exclude_cross_site_scripting_body ? "COUNT" : "BLOCK"
+        reason     = "Allow HTML/JavaScript content in request body (rich text editors, code examples)"
       }
       no_user_agent_header = {
-        enabled     = var.exclude_no_user_agent_header
-        rule_name   = "NoUserAgent_HEADER"
-        rule_group  = "CoreRuleSet"
-        action      = var.exclude_no_user_agent_header ? "COUNT" : "BLOCK"
-        reason      = "Allow requests without User-Agent header (health checks, internal APIs, monitoring tools)"
+        enabled    = var.exclude_no_user_agent_header
+        rule_name  = "NoUserAgent_HEADER"
+        rule_group = "CoreRuleSet"
+        action     = var.exclude_no_user_agent_header ? "COUNT" : "BLOCK"
+        reason     = "Allow requests without User-Agent header (health checks, internal APIs, monitoring tools)"
       }
       # SQLi_BODY exclusion: prevents multipart binary upload false positives
       # WebKitFormBoundary, Content-Disposition, binary data trigger SQLi_BODY
       sqli_body = {
-        enabled     = var.exclude_sqli_body
-        rule_name   = "SQLi_BODY"
-        rule_group  = "SQLiRuleSet"
-        action      = var.exclude_sqli_body ? "COUNT" : "BLOCK"
-        reason      = "Prevent false positives on multipart/form-data binary file uploads (WebKitFormBoundary, binary content)"
+        enabled    = var.exclude_sqli_body
+        rule_name  = "SQLi_BODY"
+        rule_group = "SQLiRuleSet"
+        action     = var.exclude_sqli_body ? "COUNT" : "BLOCK"
+        reason     = "Prevent false positives on multipart/form-data binary file uploads (WebKitFormBoundary, binary content)"
       }
     }
 
@@ -144,12 +148,12 @@ output "waf" {
     # Uses scope_down_statement (no additional WCU cost)
     # ──────────────────────────────────────────────────────────────────────
     core_rule_set_path_exclusions = {
-      enabled                    = length(var.core_rule_sets_excluded_paths) > 0
-      excluded_paths             = var.core_rule_sets_excluded_paths
-      count                      = length(var.core_rule_sets_excluded_paths)
-      affected_rules             = ["CoreRuleSet"]
-      implementation             = "scope_own_statement"
-      wcu_cost                   = 0  # Scope-down statements don't add WCU cost
+      enabled        = length(var.core_rule_sets_excluded_paths) > 0
+      excluded_paths = var.core_rule_sets_excluded_paths
+      count          = length(var.core_rule_sets_excluded_paths)
+      affected_rules = ["CoreRuleSet"]
+      implementation = "scope_own_statement"
+      wcu_cost       = 0 # Scope-down statements don't add WCU cost
     }
 
     # SQLi rule group path exclusions — most targeted fix for upload endpoints
@@ -159,16 +163,16 @@ output "waf" {
       count          = length(var.sqli_rule_sets_excluded_paths)
       affected_rules = ["SQLiRuleSet"]
       implementation = "scope_down_statement"
-      wcu_cost       = 0  # Scope-down statements don't add WCU cost
+      wcu_cost       = 0 # Scope-down statements don't add WCU cost
     }
 
     # ──────────────────────────────────────────────────────────────────────
     # CloudWatch Metrics
     # ──────────────────────────────────────────────────────────────────────
     metrics = {
-      metric_name  = "${var.env}-${var.project_id}-waf"           # CloudWatch metric name
-      namespace    = "AWS/WAFV2"                                   # Metric namespace
-      sampled_requests = true                                      # Sampled requests enabled
+      metric_name      = "${var.env}-${var.project_id}-waf" # CloudWatch metric name
+      namespace        = "AWS/WAFV2"                        # Metric namespace
+      sampled_requests = true                               # Sampled requests enabled
     }
 
     # ──────────────────────────────────────────────────────────────────────
@@ -181,7 +185,7 @@ output "waf" {
       waf_enabled          = true
       logging_enabled      = var.enable_waf_logging
       alb_associated       = var.alb_arn != null
-      using_central_bucket = !local.using_local_bucket   # true when central_s3_bucket_name is set
+      using_central_bucket = !local.using_local_bucket # true when central_s3_bucket_name is set
 
       # Estimated WCU usage (approximate)
       total_wcu_used = (
